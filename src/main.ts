@@ -1,157 +1,155 @@
-import './style.css';
-import { getHTMLTextDir } from 'intlayer';
+import './index.css';
+import { getIntlayerClient, installIntlayer } from 'vanilla-intlayer';
+import { cardIds, mountPage } from './app';
+import { applyHead } from './components/layout/head';
+import { closeLocaleMenuOnOutsideClick } from './components/layout/localeSwitcher';
+import { followActiveCard } from './components/layout/tableOfContents';
+import { highlightCodeBlocks } from './components/ui/codeBlock';
 import {
-  getIntlayerClient,
-  installIntlayer,
-  useIntlayer,
-  useLocale,
-  useRewriteURL,
-} from 'vanilla-intlayer';
-import { installIntlayerMarkdown } from 'vanilla-intlayer/markdown';
-import heroImg from './assets/hero.png';
-import typescriptLogo from './assets/typescript.svg';
-import viteLogo from './assets/vite.svg';
-import { setupCounter } from './counter.ts';
-import { setupLocaleSwitcher } from './locale-switcher.ts';
+  listenToActions,
+  onRender,
+  refreshChangedRegions,
+  renderInto,
+} from './components/ui/dom';
+import { isInsideEditor } from './features/editor/editorDemo';
+import { followHistoryLocale, getUrlLocale, normalizePath } from './router';
+import { getViewHead, isNotFoundView, renderView } from './view';
 
-// Bootstrap
-installIntlayer();
-installIntlayerMarkdown({
-  renderMarkdown: async (md) => {
-    const { compileMarkdown } = await import('vanilla-intlayer/markdown');
-    return compileMarkdown(md);
-  },
+/**
+ * Browser entry. The build pre-renders the page of each locale, so on load
+ * the markup is already there: this script attaches behavior to it instead of
+ * rendering it again (no flash, no layout shift). The page renders in the
+ * browser only in dev, inside the visual editor, and after a locale switch.
+ */
+
+const root = document.getElementById('root');
+
+if (!root) throw new Error('index.html has no #root element');
+
+// The URL names the locale: `/fr` → `fr`
+const intlayerClient = installIntlayer({
+  locale: getUrlLocale(window.location.pathname),
 });
 
-// Render function
-const app = document.querySelector<HTMLDivElement>('#app')!;
+type ScrollAnchor = { sectionId: string; top: number };
 
-const render = () => {
-  const content = useIntlayer('app');
-  const steps = useIntlayer('next-steps');
+/**
+ * Section the visitor reads: the first one below the sticky header, and its
+ * offset in the viewport.
+ */
+const getScrollAnchor = (): ScrollAnchor | undefined => {
+  const readingLine =
+    document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  const section = [...root.querySelectorAll('section[id]')].find(
+    (element) => element.getBoundingClientRect().bottom > readingLine + 1
+  );
 
-  app.innerHTML = `
-    <section id="center">
-      <div class="hero">
-        <img src="${heroImg}" class="base" width="170" height="179" alt="" />
-        <img src="${typescriptLogo}" class="framework" alt="${content.tsLogoLabel.value}" />
-        <img src="${viteLogo}" class="vite" alt="${content.viteLogoLabel.value}" />
-      </div>
+  return section
+    ? { sectionId: section.id, top: section.getBoundingClientRect().top }
+    : undefined;
+};
 
-      <div id="locale-switcher-mount"></div>
+/** Scrolls so the anchored section is back at its offset. */
+const restoreScrollAnchor = ({ sectionId, top }: ScrollAnchor): void => {
+  const section = document.getElementById(sectionId);
 
-      <h1>${content.title}</h1>
+  if (section) {
+    window.scrollBy({
+      top: section.getBoundingClientRect().top - top,
+      behavior: 'instant',
+    });
+  }
+};
 
-      <div class="enumeration">
-        <p>${content.enumeration({ count: 0 })(0)}</p>
-        <p>${content.enumeration({ count: 1 })(1)}</p>
-        <p>${content.enumeration({ count: 2 })(2)}</p>
-      </div>
+/**
+ * Anchor kept while the new locale settles: regions that load afterwards
+ * (dynamic dictionaries, requests) change heights above the section.
+ */
+let settlingScrollAnchor: ScrollAnchor | undefined;
+let settlingTimer: ReturnType<typeof setTimeout> | undefined;
 
-      <button id="counter" type="button" class="counter"></button>
+const releaseScrollAnchor = (): void => {
+  settlingScrollAnchor = undefined;
+  clearTimeout(settlingTimer);
+};
 
-      <div class="html-content">
-        ${content.htmlContent}
-      </div>
-    </section>
+// The visitor scrolls on their own: stop holding the section in place
+for (const eventType of ['wheel', 'touchstart', 'keydown'] as const) {
+  window.addEventListener(eventType, releaseScrollAnchor, { passive: true });
+}
 
-    <div class="ticks"></div>
+/** Runs after each render: code highlighting, table of contents, cards. */
+const mount = (): void => {
+  highlightCodeBlocks(root);
+  // The 404 page has no cards
+  if (isNotFoundView()) return;
+  followActiveCard(cardIds);
+  mountPage();
+};
 
-    <section id="next-steps">
-      <div id="docs">
-        <svg class="icon" role="presentation" aria-hidden="true">
-          <use href="/icons.svg#documentation-icon"></use>
-        </svg>
-        <h2>${steps.docs.title}</h2>
-        <p>${steps.docs.subtitle}</p>
-        <ul>
-          <li>
-            <a href="https://vite.dev/" target="_blank">
-              <img class="logo" src="${viteLogo}" alt="" />
-              ${steps.docs.links.exploreVite}
-            </a>
-          </li>
-          <li>
-            <a href="https://www.typescriptlang.org" target="_blank">
-              <img class="button-icon" src="${typescriptLogo}" alt="" />
-              ${steps.docs.links.learnTypeScript}
-            </a>
-          </li>
-        </ul>
-      </div>
-      <div id="social">
-        <svg class="icon" role="presentation" aria-hidden="true">
-          <use href="/icons.svg#social-icon"></use>
-        </svg>
-        <h2>${steps.social.title}</h2>
-        <p>${steps.social.subtitle}</p>
-        <ul>
-          <li>
-            <a href="https://github.com/vitejs/vite" target="_blank">
-              <svg class="button-icon" role="presentation" aria-hidden="true">
-                <use href="/icons.svg#github-icon"></use>
-              </svg>
-              ${steps.social.links.github}
-            </a>
-          </li>
-          <li>
-            <a href="https://chat.vite.dev/" target="_blank">
-              <svg class="button-icon" role="presentation" aria-hidden="true">
-                <use href="/icons.svg#discord-icon"></use>
-              </svg>
-              ${steps.social.links.discord}
-            </a>
-          </li>
-          <li>
-            <a href="https://x.com/vite_js" target="_blank">
-              <svg class="button-icon" role="presentation" aria-hidden="true">
-                <use href="/icons.svg#x-icon"></use>
-              </svg>
-              ${steps.social.links.twitter}
-            </a>
-          </li>
-          <li>
-            <a href="https://bsky.app/profile/vite.dev" target="_blank">
-              <svg class="button-icon" role="presentation" aria-hidden="true">
-                <use href="/icons.svg#bluesky-icon"></use>
-              </svg>
-              ${steps.social.links.bluesky}
-            </a>
-          </li>
-        </ul>
-      </div>
-    </section>
+/**
+ * Renders the page in the current locale. The section the visitor reads stays
+ * at the same place on screen, even when the new texts change its height.
+ */
+const render = (): void => {
+  const scrollAnchor = getScrollAnchor();
 
-    <div class="ticks"></div>
-    <section id="spacer"></section>
+  renderInto(root, renderView());
+  applyHead(getViewHead(intlayerClient.locale));
+  mount();
 
-    <footer class="read-the-docs">${content.readTheDocs}</footer>
-  `;
+  if (!scrollAnchor) return;
 
-  setupCounter(app.querySelector<HTMLButtonElement>('#counter')!);
-  setupLocaleSwitcher(
-    app.querySelector<HTMLElement>('#locale-switcher-mount')!
+  restoreScrollAnchor(scrollAnchor);
+  settlingScrollAnchor = scrollAnchor;
+  clearTimeout(settlingTimer);
+  settlingTimer = setTimeout(releaseScrollAnchor, 2000);
+};
+
+onRender((element) => {
+  // Code blocks of a region rendered again are highlighted too
+  highlightCodeBlocks(element);
+
+  if (settlingScrollAnchor) restoreScrollAnchor(settlingScrollAnchor);
+});
+listenToActions(root);
+closeLocaleMenuOnOutsideClick();
+followHistoryLocale();
+
+/**
+ * Whether the root holds the pre-render of the current URL. A static host
+ * answers `/fr/nope` with `404.html` and `vite preview` with `index.html`:
+ * that HTML is of another URL, so the page renders again.
+ */
+const isPrerenderedForLocation = (element: HTMLElement): boolean => {
+  const { prerenderedPath } = element.dataset;
+
+  return (
+    prerenderedPath !== undefined &&
+    normalizePath(prerenderedPath) === normalizePath(window.location.pathname)
   );
 };
 
-// Initial render
-render();
-
-// Subscribe once — re-render on every locale change
-const unsubRender = getIntlayerClient().subscribe(() => render());
-
-useLocale({
-  onLocaleChange: (locale) => {
-    document.documentElement.lang = locale;
-    document.documentElement.dir = getHTMLTextDir(locale);
-  },
-});
-
-const unsubURL = useRewriteURL();
-
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {
-    unsubRender();
-    unsubURL();
-  });
+if (!isPrerenderedForLocation(root) || isInsideEditor()) {
+  // Dev server, editor or HTML of another URL: no markup to attach to
+  render();
+} else {
+  mount();
 }
+
+/**
+ * A locale switch (`setLocale`) renders the page in the new locale, once its
+ * dictionaries are loaded. The client also notifies when a dynamic dictionary
+ * loads or the variant changes: only the regions that read them render again.
+ */
+let renderedLocale = intlayerClient.locale;
+
+getIntlayerClient().subscribe((locale) => {
+  if (locale === renderedLocale) {
+    refreshChangedRegions();
+    return;
+  }
+
+  renderedLocale = locale;
+  render();
+});
