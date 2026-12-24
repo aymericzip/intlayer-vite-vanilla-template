@@ -1,66 +1,43 @@
-# Intlayer showcase · Vite + Vanilla TypeScript
+# TypeScript without a framework (Vite) + Intlayer template
 
-Every Intlayer feature in one Vite page without a UI framework (one card per feature, 19
-locales), with `vanilla-intlayer` and `vite-intlayer`. Port of
-`examples/vite-react-app`. Guide:
-[Intlayer with Vite and Vanilla JS](https://intlayer.org/doc/environment/vite-and-vanilla).
+A web app in plain TypeScript, ready to translate: 19 languages, one URL per language, and a live demo of each Intlayer feature with its code next to it.
 
-## Stack
+[Live demo](https://vite-vanilla.intlayer.org) · [Setup guide](https://intlayer.org/doc/environment/vite-and-vanilla) · [Intlayer on GitHub](https://github.com/aymericzip/intlayer)
 
-- Plain TypeScript (7.1), typed template helpers, no UI library
-- Vite 8, Tailwind CSS 4, Shiki 4
-- Intlayer: `vanilla-intlayer`, `vite-intlayer`, `@intlayer/db` and
-  `@intlayer/analytics` (wired by hand in `src/analytics.ts`)
-
-## Commands
+## Get started
 
 ```sh
-bun run dev           # Vite dev server on http://localhost:5173
-bun run build         # typecheck, client, SSR renderer, then the 19 pre-rendered pages
-bun run preview       # vite preview of dist on http://localhost:4173
-bun run start         # vite preview on 4008 behind `intlayer live` on http://localhost:3008
-bun run start:editor  # dev server with the visual editor (http://localhost:8000)
-bun run db:push       # push the Intlayer Database tables
-bun run db:seed       # create the demo blog posts
+git clone https://github.com/aymericzip/intlayer-vite-vanilla-template.git my-app
+cd my-app
+npm install
+npm run dev
 ```
 
-## Environment
+Open <http://localhost:5173>.
 
-| Variable                                       | Used for                                                                                                                           |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_SITE_URL`                                | Public origin, read at build time: canonical, `hreflang`, Open Graph, `sitemap.xml`, `robots.txt`. Default `http://localhost:4173` |
-| `INTLAYER_CLIENT_ID`, `INTLAYER_CLIENT_SECRET` | Project access key: visual editor, Live Content, analytics, database. Each card explains what to do without it                     |
-| `OPENAI_API_KEY`                               | `ai` block of `intlayer.config.ts` (AI commands of the CLI)                                                                        |
+## Make it yours
 
-## How it is built
+| To                       | Do this                                                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Change a text            | Edit [`src/components/showcase.content.ts`](./src/components/showcase.content.ts), or any other `*.content` file |
+| Add or remove a language | Edit `locales` in [`intlayer.config.ts`](./intlayer.config.ts)                                                   |
+| Translate missing texts  | `npx intlayer fill` ([AI provider setup](https://intlayer.org/doc/concept/cli/fill))                             |
+| Edit texts in the page   | `npm run start:editor`, then open <http://localhost:8000>                                                        |
 
-| Concern            | Where                                                                                                              |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Locale routes      | `src/router.ts`: one URL per locale from `localeMap`; a switch is `pushState` + `setLocale`, no reload             |
-| Page               | `src/app.ts` and one folder per card in `src/features/`; `html` tag in `src/components/ui/html.ts` escapes         |
-| Rendering          | `src/components/ui/dom.ts`: `defineRegion` re-renders a region, `defineAction` delegates `data-*` events           |
-| Localized `<head>` | `src/components/layout/head.ts`: `renderHead` for the pre-render, `applyHead` after a switch                       |
-| Pre-rendering      | `src/entry-server.ts` renders again until the dynamic dictionaries load; `scripts/prerender.ts` writes it          |
-| Sitemap and robots | `getSitemap` and `getRobots` in `src/entry-server.ts`, written into `dist` by the pre-render                       |
-| 404 page           | `src/view.ts`: `layout/notFound.ts` off a locale URL, `noindex`; `dist/404.html`, `dist/<locale>/404.html` (below) |
-| Browser entry      | `src/main.ts` attaches to the pre-rendered markup instead of rendering it again                                    |
+The database, live content and analytics demos need an access key from [Intlayer Studio](https://studio.intlayer.org), set in `INTLAYER_CLIENT_ID` and `INTLAYER_CLIENT_SECRET`.
 
-404 on a static host: Netlify, Vercel and GitHub Pages serve `dist/404.html`
-with status 404 for any missing URL; Cloudflare Pages serves the nearest one,
-so `/fr/nope` gets `dist/fr/404.html`. Either way the page is in the locale of
-the URL: `main.ts` attaches to the markup only when it was pre-rendered for
-that URL (`data-prerendered-path`), else it renders the view again. `vite
-preview` has no 404 page: it answers an unknown path with `index.html` and
-status 200, then the client renders the localized 404 and its `noindex`. The
-404 pages are not in `sitemap.xml`.
+## Why Intlayer
 
-Pitfalls:
+- Each component keeps its texts in a file beside it, and TypeScript flags a missing or misspelled key.
+- The build leaves out the texts your app never reads, so pages stay light.
+- Missing translations are filled by the AI provider you choose, with your own key.
+- Teammates can edit texts directly in the page with the free visual editor.
 
-- The same render functions build the HTML in Node and refresh regions in
-  the browser: they must not read `window` (use `getPageLocation()`).
-- No provider for Markdown and HTML components, and the ambient variant is
-  global (`setVariant`).
-- Inside the visual editor, the page renders in the browser, with the editor
-  wrappers of `String(node)`.
-- Run the pre-render with Node, not Bun: Node's ICU formats dates and lists
-  like Chrome, so the HTML matches the first client render.
+[Read more about Intlayer](https://intlayer.org/doc/why)
+
+## Going further
+
+- [Step-by-step guide](https://intlayer.org/doc/environment/vite-and-vanilla)
+- [Everything a content file can do](https://intlayer.org/doc/concept/content)
+- [Configuration options](https://intlayer.org/doc/concept/configuration)
+- [Discord](https://discord.gg/7uxamYVeCk) for questions, [GitHub issues](https://github.com/aymericzip/intlayer/issues) for bugs
